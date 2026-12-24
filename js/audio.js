@@ -34,6 +34,10 @@
     else if (e.t === 'tell') tone(330, 420, 0.25, 0.16, 'square');
     else if (e.t === 'bossdown') { roar(60, 2.4, 0.9); hiss(5000, 60, 1.8, 0.7); }
     else if (e.t === 'dead') roar(90, 1.8, 0.7);
+    else if (e.t === 'strike' && lim('st' + e.kind, 0.07)) { if (e.kind === 'sky') { hiss(9000, 300, 0.25, 0.3); tone(1400, 90, 0.16, 0.16, 'sawtooth'); } else if (e.kind === 'geyser') hiss(2600, 700, 0.4, 0.35); else { hiss(1400, 60, 0.5, 0.45); tone(120, 32, 0.4, 0.45); } }
+    else if (e.t === 'shatter' || e.t === 'chip' || e.t === 'freeze') { if (lim('ch', 0.06)) { tone(2600, 1300, 0.12, 0.12, 'triangle'); hiss(7000, 2000, 0.14, e.t === 'shatter' ? 0.7 : 0.12); } }
+    else if (e.t === 'shield') { tone(400, 1500, 0.4, 0.3, 'triangle'); hiss(8000, 400, 0.3, 0.3); } else if (e.t === 'roarwave') roar(120, 0.7, 0.5); else if (e.t === 'tail') hiss(1600, 300, 0.2, 0.35); else if (e.t === 'devour' && lim('dv', 0.05)) tone(260, 70, 0.14, 0.35, 'square');
+    else if (e.t === 'stun') [880, 660, 990].forEach((f, i) => tone(f, f * 0.8, 0.2, 0.2, 'triangle', out, t + i * 0.1)); else if (e.t === 'sever') roar(70, 1.6, 0.9); else if (e.t === 'inhale') hiss(200, 1800, 2.6, 0.7); else if (e.t === 'eclipse') tone(200, 40, 1.4, 0.5, 'sawtooth');
     else if (e.t === 'shot' && lim('sh', 0.08)) tone(e.kind === 'mage' ? 500 : 900, 300, 0.09, 0.07, 'triangle');
   };
   const SC = [0, 3, 5, 7, 10], RT = [38, 38, 34, 36], hz = (n) => 440 * Math.pow(2, (n - 69) / 12);

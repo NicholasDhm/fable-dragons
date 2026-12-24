@@ -25,6 +25,7 @@
     knight: { hp: 95, sp: 92, r: 18, dmg: 16, xp: 7, range: 60, wind: 0.5, cd: 1.4 },
     hunter: { hp: 120, sp: 132, r: 17, dmg: 11, xp: 9, range: 400, wind: 0.75, cd: 3.2 },
     ballista: { hp: 120, sp: 0, r: 24, dmg: 24, xp: 9, range: 800, wind: 1.3, cd: 3 },
+    skull: { hp: 420, sp: 150, r: 24, dmg: 14, xp: 14, range: 430, wind: 0.6, cd: 1.7 },
     hut: { hp: 75, sp: 0, r: 38, dmg: 0, xp: 5, heal: 18, still: true },
     tower: { hp: 150, sp: 0, r: 32, dmg: 11, xp: 10, range: 520, wind: 0.8, cd: 2.2, still: true }
   };
@@ -40,20 +41,27 @@
     { name: 'Nocthar', title: 'o Rei Oco', hp: 34000, scale: 2.2, heads: ['fire', 'bolt', 'ice'], dmg: 25, sp: 245, pal: { a: '#6d5a96', b: '#372a5c', c: '#140d28', w: '#8a3fd0' } }
   ];
   FD.GOLD = { a: '#ffd35a', b: '#d08f1f', c: '#5d3209', w: '#e8862a' };
+  // fx: changes how you play; the others are plain numbers
   FD.UPS = {
-    lungs: { n: 'Pulmões de Fornalha', d: 'Sopro causa +22% de dano' },
-    gulp: { n: 'Fôlego Longo', d: 'Sopro dura 35% mais' },
-    range: { n: 'Rajada', d: 'Alcance do sopro +20%' },
+    lungs: { n: 'Pulmões de Fornalha', d: 'Sopro e poderes causam +22% de dano' },
+    gulp: { n: 'Fôlego Longo', d: 'Sopro dura 35% mais e vai 20% mais longe' },
     hide: { n: 'Couro Dourado', d: '+22% de vida máxima e cura metade' },
     wings: { n: 'Asas Largas', d: '+8% de velocidade, voo 35% mais longo' },
-    fangs: { n: 'Presas', d: 'Bote causa +60% e recarrega mais rápido' },
-    magnet: { n: 'Faro de Essência', d: 'Puxa essências de 60% mais longe' },
     blood: { n: 'Sangue Ancestral', d: 'Regenera vida o tempo todo' },
-    chain: { n: 'Reação em Cadeia', d: 'Reações entre elementos +45% de dano e área' },
     fury: { n: 'Ira do Rei', d: 'Juízo carrega 35% mais rápido' },
-    fire: { n: 'Brasa Viva', d: 'Queimadura causa +80% de dano', el: 'fire' },
+    chain: { n: 'Reação em Cadeia', d: 'Reações entre elementos +45% de dano e área' },
+    wake: { n: 'Rastro Elemental', d: 'Seu bote deixa um rastro que fere quem pisa', fx: 1 },
+    tail: { n: 'Cauda Viva', d: 'A cauda varre sozinha quem chega por trás', fx: 1 },
+    hunger: { n: 'Cabeça Faminta', d: 'Uma cabeça morde sozinha quem está perto e te cura', fx: 1 },
+    brood: { n: 'Ninhada', d: 'Um dragãozinho te segue e atira', fx: 1 },
+    roar: { n: 'Rugido de Dor', d: 'Ao ser ferido, uma onda empurra todos e apaga projéteis', fx: 1 },
+    mirror: { n: 'Escamas Espelhadas', d: 'O bote devolve flechas, orbes e virotes', fx: 1 },
+    devour: { n: 'Devorar', d: 'O bote engole inimigos fracos, cura e recarrega na hora', fx: 1 },
+    bombs: { n: 'Chuva de Escamas', d: 'Voando, você solta escamas que explodem', fx: 1, stage: 1 },
+    fire: { n: 'Incêndio', d: 'Queimadura +80% e passa para os vizinhos ao matar', el: 'fire', fx: 1 },
     ice: { n: 'Zero Absoluto', d: 'Gelo congela 50% mais rápido', el: 'ice' },
-    bolt: { n: 'Tempestade', d: 'Raio salta para +2 inimigos', el: 'bolt' }
+    shatter: { n: 'Estilhaçar', d: 'Inimigo gelado que morre explode em lanças de gelo', el: 'ice', fx: 1 },
+    bolt: { n: 'Tempestade', d: 'Raio salta para +2 inimigos', el: 'bolt', fx: 1 }
   };
   FD.NAMES = {
     'bolt': 'Faísca', 'fire': 'Brasa', 'ice': 'Geada',
@@ -81,6 +89,8 @@
     const t = d.t || 0;
     const a = d.face + rel * 0.85 + k * 0.42 + Math.sin(t * 1.7 + i * 2.1) * 0.09;
     const len = (n === 1 ? 44 : 62 + (k === 0 ? 12 : 0)) * s + Math.sin(t * 2.3 + i) * 2 * s;
-    return { x0, y0, x: x0 + Math.cos(a) * len, y: y0 + Math.sin(a) * len, a, k };
+    let x = x0 + Math.cos(a) * len, y = y0 + Math.sin(a) * len, q = a; const g = d.lunge;
+    if (g && g.i === i) { const u = Math.sin(Math.min(1, g.t / 0.32) * Math.PI); x += (g.x - x) * u * 0.85; y += (g.y - y) * u * 0.85; q = Math.atan2(g.y - y0, g.x - x0); }
+    return { x0, y0, x, y, a: q, k };
   };
 })();

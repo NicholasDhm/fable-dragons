@@ -11,16 +11,16 @@
       this.rng = rngOf(o.seed || 1);
       this.t = 0; this.ev = []; this.enemies = []; this.shots = []; this.breath = []; this.orbs = []; this.zones = []; this.obs = [];
       this.pending = null; this.queue = []; this.evo = null; this.over = null; this.boss = null; this.gate = false; this.bossAt = 0;
-      this.kills = 0; this.spawnT = 1; this.id = 1;
+      this.kills = 0; this.fz = []; this.patches = []; this.balls = []; this.ct = { tail: 0, hunger: 0, bombs: 0, roar: 0 }; this.ft = 1; this.cryT = 0; this.shield = false; this.arena = null; this.dark = 0; this.spawnT = 1; this.id = 1;
       const stage = o.stage || 0, S = FD.STAGES[stage];
       const el = o.el || 'fire';
-      const heads = [el];
+      const heads = o.heads ? o.heads.slice() : [el];
       while (heads.length < S.heads) heads.push(FD.ELS[(FD.ELS.indexOf(el) + heads.length) % 3]);
       this.p = {
         x: FD.W / 2, y: FD.W / 2, vx: 0, vy: 0, face: -1.57, aim: -1.57, t: 0, stage, scale: S.scale, r: S.r, heads,
         hp: S.hp, maxHp: S.hp, level: [1, 4, 9, 13][stage], xp: 0, ess: { fire: 0, ice: 0, bolt: 0 }, total: 0,
         up: {}, breath: 1, blown: false, firing: false, cd: [0, 0, 0], dashT: 0, dashCd: 0, dashHit: null, dx: 0, dy: 0,
-        fly: false, z: 0, stam: 1, net: 0, inv: 1, charge: stage ? 60 : 0, beam: 0, beamTick: 0, flash: 0
+        fly: false, z: 0, stam: 1, net: 0, inv: 1, charge: stage ? 60 : 0, beam: 0, beamTick: 0, flash: 0, pets: []
       };
       this.buildWorld();
     }
@@ -48,7 +48,7 @@
       for (let i = 0; i < 8; i++) this.add('sheep', c + this.r(-420, 420), c + this.r(-420, 420));
     }
     add(type, x, y, el) {
-      const T = FD.TYPES[type], b = FD.biome(x, y), k = 1 + 0.085 * (this.p.level - 1);
+      const T = FD.TYPES[type], b = FD.biome(x, y), k = 1 + 0.115 * (this.p.level - 1);
       const e = {
         id: this.id++, type, x, y, r: T.r, hp: T.hp * k, maxHp: T.hp * k, still: !!T.still, a: this.r(0, TAU), el: el || (b === 'hub' ? FD.ELS[Math.floor(this.rng() * 3)] : b),
         cd: this.r(0.3, 1.2), wind: 0, burn: 0, chill: 0, freeze: 0, shock: 0, rcd: 0, kx: 0, ky: 0, flash: 0, t: this.r(0, 9), stun: 0
@@ -64,6 +64,8 @@
       if (this.evo) { this.stepEvo(dt); return; }
       this.stepPlayer(inp, dt);
       this.stepBreath(dt);
+      this.stepPowers(dt);
+      this.stepArena(dt);
       this.stepEnemies(dt);
       this.stepShots(dt);
       this.stepOrbs(dt);
@@ -84,7 +86,7 @@
         this.e('evolve', { x: p.x, y: p.y, el: v.el, stage: p.stage });
       }
       if (v.t > 2.6) {
-        this.evo = null; p.scale = S1.scale; p.inv = 2; this.shots.length = 0; this.zones.length = 0;
+        this.evo = null; p.scale = S1.scale; p.inv = 2; this.shots.length = 0; this.zones.length = 0; this.ft = 0.5;
         this.blast(p.x, p.y, 340, 60 * S1.dmg, null);
         this.e('quake', { x: p.x, y: p.y, r: 340 });
       }
@@ -109,18 +111,19 @@
       let sp = S.speed * (1 + 0.08 * this.has('wings')) * (p.fly ? 1.4 : 1) * (p.net > 0 ? 0.4 : 1) * (p.beam > 0 ? 0.45 : p.firing ? 0.85 : 1);
       if (inp.dash && p.dashCd <= 0 && p.net <= 0 && p.beam <= 0) {
         const a = ml > 0.1 ? Math.atan2(my, mx) : p.aim;
-        p.dx = Math.cos(a); p.dy = Math.sin(a); p.dashT = 0.22; p.dashCd = 1.1 * Math.pow(0.85, this.has('fangs')); p.dashHit = new Set(); p.inv = Math.max(p.inv, 0.3);
+        p.dx = Math.cos(a); p.dy = Math.sin(a); p.dashT = 0.22; p.dashCd = 1.05; p.dashHit = new Set(); this.dl = null; p.inv = Math.max(p.inv, 0.3);
         this.e('dash', { x: p.x, y: p.y });
       }
       if (p.dashT > 0) {
-        p.dashT -= dt; const v = 820 + p.stage * 90; p.vx = p.dx * v; p.vy = p.dy * v;
+        p.dashT -= dt; this.onDash(p.dashT <= 0); const v = 820 + p.stage * 90; p.vx = p.dx * v; p.vy = p.dy * v;
         for (const e of this.enemies) if (!p.dashHit.has(e.id) && Math.hypot(e.x - p.x, e.y - p.y) < e.r + p.r + 22 * p.scale) {
           p.dashHit.add(e.id); e.shieldless = 1.5;
-          this.hurt(e, 20 * S.dmg * (1 + 0.6 * this.has('fangs')), null); this.knock(e, p.x, p.y, 320);
+          const dv = this.has('devour'); if (dv && !e.boss && !e.still && e.hp < e.maxHp * (0.2 + 0.12 * dv)) { p.hp = Math.min(p.maxHp, p.hp + 3 + 2 * dv); p.dashCd = 0.12; this.e('devour', { x: e.x, y: e.y }); this.kill(e); continue; }
+          this.hurt(e, 22 * S.dmg, null); this.knock(e, p.x, p.y, 320);
           this.e('bite', { x: e.x, y: e.y });
         }
       } else {
-        const k = 1 - Math.pow(0.0004, dt); p.vx += (mx * sp - p.vx) * k; p.vy += (my * sp - p.vy) * k;
+        const k = 1 - Math.pow(this.arena && p.z < 0.5 ? 0.09 : 0.0004, dt); p.vx += (mx * sp - p.vx) * k; p.vy += (my * sp - p.vy) * k;
       }
       p.x = clamp(p.x + p.vx * dt, p.r, FD.W - p.r); p.y = clamp(p.y + p.vy * dt, p.r, FD.W - p.r);
       const want = p.firing || p.beam > 0 || ml < 0.1 ? p.aim : Math.atan2(p.vy, p.vx);
@@ -170,12 +173,12 @@
     }
     power() { return 1 + 0.22 * this.has('lungs'); }
     land() {
-      const p = this.p; p.fly = false;
+      const p = this.p; p.fly = false; if (this.form() === 'fire,ice,ice') this.heart();
       const r = 70 + 75 * p.stage;
       this.blast(p.x, p.y, r, 22 * FD.STAGES[p.stage].dmg, null); this.e('quake', { x: p.x, y: p.y, r });
     }
     puff(p, i, el) {
-      const h = FD.headPose(p, i), S = FD.STAGES[p.stage], rg = 1 + 0.2 * this.has('range'), sc = 0.7 + p.scale * 0.45;
+      const h = FD.headPose(p, i), S = FD.STAGES[p.stage], rg = 1 + 0.2 * this.has('gulp'), sc = 0.7 + p.scale * 0.45;
       const a = Math.atan2(p.ty - h.y, p.tx - h.x), far = Math.hypot(p.tx - p.x, p.ty - p.y) > 120 * p.scale;
       const b = (far ? a : p.aim) + h.k * 0.05, dmg = S.dmg * this.power();
       const x = h.x + Math.cos(h.a) * 16 * p.scale, y = h.y + Math.sin(h.a) * 16 * p.scale;
@@ -234,17 +237,17 @@
     knock(e, x, y, v) { if (e.still || e.boss || e.type === 'ballista') return; const a = Math.atan2(e.y - y, e.x - x); e.kx = Math.cos(a) * v; e.ky = Math.sin(a) * v; }
     hurt(e, dmg, el, src) {
       if (e.dead) return;
-      if (e.boss && e.enter > 0) return;
-      if (e.boss && el && e.heads.length < 3 && e.heads[0] === el) dmg *= 0.65;
+      if (e.boss && (e.enter > 0 || e.guard > 0)) return; if (e.stun > 0) dmg *= 1.5;
+      if (e.boss && el && e.heads.length < 3 && e.heads[0] === el) dmg *= 0.75;
       if (e.type === 'knight' && src && e.freeze <= 0 && !(e.shieldless > 0) && Math.cos(Math.atan2(src.vy, src.vx) - e.a) < -0.4) { dmg *= 0.35; this.e('block', { x: e.x, y: e.y }); }
       if (e.freeze > 0) dmg *= 1.25;
-      e.hp -= dmg; e.flash = 0.08;
+      e.hp -= dmg; e.flash = 0.08; if (e.boss) { e.took = (e.took || 0) + dmg; this.bossHurt(e); }
       if (e.hp <= 0) this.kill(e);
     }
     kill(e) {
       e.dead = true; const p = this.p;
       if (e.boss) { this.bossDown(e); return; }
-      const T = FD.TYPES[e.type]; this.kills++;
+      const T = FD.TYPES[e.type]; this.kills++; this.onKill(e);
       p.charge = Math.min(100, p.charge + (1.2 + T.xp * 0.7) * (1 + 0.35 * this.has('fury')) / (1 + p.stage * 0.45));
       let n = T.xp; const v = Math.max(1, Math.ceil(n / 5));
       while (n > 0) { this.drop(e.x, e.y, e.el, Math.min(v, n), T.heal && n === T.xp ? T.heal : 0); n -= v; }
@@ -253,7 +256,7 @@
     }
     drop(x, y, el, xp, heal) { const a = this.r(0, TAU), v = this.r(60, 190); this.orbs.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, el, xp, heal, t: 0 }); }
     bossDown(e) {
-      this.boss = null; this.gate = false; this.shots.length = 0; this.zones.length = 0; this.kills++;
+      this.boss = null; this.gate = false; this.bossClean(); this.shots.length = 0; this.zones.length = 0; this.kills++;
       this.e('bossdown', { x: e.x, y: e.y, el: e.heads[0], scale: e.scale, name: e.name });
       for (const m of this.enemies) if (!m.boss && !m.still && !m.dead) this.kill(m);
       if (e.n === 2) { this.over = 'win'; return; }
@@ -261,8 +264,8 @@
       const p = this.p; p.level++; this.queue.push(this.offer()); this.e('level', {});
     }
     offer() {
-      const pool = Object.keys(FD.UPS).filter((k) => (!FD.UPS[k].el || this.p.heads.includes(FD.UPS[k].el)) && this.has(k) < 4), out = [];
-      while (out.length < 3) out.push(pool.splice(Math.floor(this.rng() * pool.length), 1)[0]);
+      const pool = Object.keys(FD.UPS).filter((k) => (!FD.UPS[k].el || this.p.heads.includes(FD.UPS[k].el)) && !(FD.UPS[k].stage > this.p.stage) && this.has(k) < 3), out = [];
+      while (out.length < 3) { const fx = out.length < 2 && pool.filter((k) => FD.UPS[k].fx), q = fx && fx.length ? fx : pool, k = q[Math.floor(this.rng() * q.length)]; pool.splice(pool.indexOf(k), 1); out.push(k); }
       return { choices: out };
     }
     choose(i) {
@@ -285,7 +288,7 @@
       if (this.gate) p.xp = Math.min(p.xp, FD.need(p.level));
     }
     stepOrbs(dt) {
-      const p = this.p, m = (105 + p.r * 2) * (1 + 0.6 * this.has('magnet'));
+      const p = this.p, m = 125 + p.r * 2.4;
       for (const o of this.orbs) {
         o.t += dt; const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1;
         if (o.t > 0.25 && d < m) { const v = 260 + (1 - d / m) * 560; o.vx = dx / d * v; o.vy = dy / d * v; } else { o.vx *= 1 - 4 * dt; o.vy *= 1 - 4 * dt; }
@@ -296,9 +299,9 @@
     }
 
     damage(dmg, el, x, y) {
-      const p = this.p; if (p.inv > 0 || this.evo || this.over) return false;
-      dmg *= (1 + 0.055 * (p.level - 1)) * (p.beam > 0 ? 0.4 : 1);
-      p.hp -= dmg; p.inv = 0.35; p.flash = 0.2; this.e('hurt', { x: p.x, y: p.y, dmg });
+      const p = this.p; if (p.inv > 0 || this.evo || this.over || this.onHurt()) return false;
+      dmg *= (1 + 0.08 * (p.level - 1)) * (p.beam > 0 ? 0.4 : 1);
+      p.hp -= dmg; p.inv = 0.35; p.flash = 0.2; this.e('hurt', { x: p.x, y: p.y, dmg }); this.afterHurt();
       if (p.hp <= 0) { p.hp = 0; this.over = 'dead'; this.e('dead', { x: p.x, y: p.y }); }
       return true;
     }
@@ -310,12 +313,12 @@
         if (s.home) { const v = Math.hypot(s.vx, s.vy), a = turn(Math.atan2(s.vy, s.vx), Math.atan2(p.y - s.y, p.x - s.x), s.home * dt); s.vx = Math.cos(a) * v; s.vy = Math.sin(a) * v; }
         s.x += s.vx * dt; s.y += s.vy * dt;
         if (Math.hypot(s.x - p.x, s.y - p.y) < s.r + p.r * 0.85) {
-          if (p.dashT > 0) continue;
+          if (p.dashT > 0) { if (this.has('mirror')) this.reflect(s); continue; }
           if (this.damage(s.dmg, s.el)) { s.life = 0; if (s.kind === 'net') { p.net = 1.5; this.e('net', {}); } }
         } else if (!s.boss && s.kind !== 'bolt') for (const o of this.obs) if (o.kind === 'rock' && Math.hypot(o.x - s.x, o.y - s.y) < o.r) { s.life = 0; break; }
       }
       this.shots = this.shots.filter((s) => s.life > 0);
-      for (const z of this.zones) { z.t += dt; if (z.t >= z.dur && !z.hit) { z.hit = true; this.e('zone', { x: z.x, y: z.y, r: z.r, el: z.el }); if (p.z < 0.5 && Math.hypot(p.x - z.x, p.y - z.y) < z.r + p.r * 0.5) this.damage(z.dmg, z.el); } }
+      for (const z of this.zones) { z.t += dt; if (z.t >= z.dur && !z.hit) { z.hit = true; if (z.pillar) this.obs.push({ x: z.x, y: z.y, r: 34, kind: 'ice', b: 'ice', v: this.rng() }); this.e('zone', { x: z.x, y: z.y, r: z.r, el: z.el }); if (p.z < 0.5 && Math.hypot(p.x - z.x, p.y - z.y) < z.r + p.r * 0.5) this.damage(z.dmg, z.el); } }
       this.zones = this.zones.filter((z) => !z.hit);
     }
 
@@ -368,7 +371,7 @@
     attack(e, T, d, reach) {
       const p = this.p, lead = Math.atan2(p.y + p.vy * 0.25 - e.y, p.x + p.vx * 0.25 - e.x);
       if (T.range < 100) { this.e('swing', { x: e.x, y: e.y }); if (d < reach + 14 && p.z < 0.5 && Math.abs(wrap(Math.atan2(p.y - e.y, p.x - e.x) - e.a)) < 0.9 && p.dashT <= 0) this.damage(T.dmg); return; }
-      if (e.type === 'mage') this.shoot(e.x, e.y, lead, 210, { kind: 'orb', el: e.el, r: 10, dmg: T.dmg, home: 1.4, life: 4 });
+      if (e.type === 'mage' || e.type === 'skull') this.shoot(e.x, e.y, lead, 210, { kind: 'orb', el: e.el, r: 10, dmg: T.dmg, home: 1.4, life: 4 });
       else if (e.type === 'hunter') this.shoot(e.x, e.y, lead, 430, { kind: 'net', r: 15, dmg: T.dmg, life: 1.3 });
       else if (e.type === 'ballista') this.shoot(e.x, e.y, e.a, 980, { kind: 'bolt', r: 8, dmg: T.dmg, life: 1.4 });
       else this.shoot(e.x, e.y, lead + this.r(-0.06, 0.06), 440, { kind: 'arrow', dmg: T.dmg, life: 1.6 });
@@ -386,7 +389,8 @@
     }
     stepBoss(b, dt) {
       const p = this.p, B = FD.BOSSES[b.n], dx = p.x - b.x, dy = p.y - b.y, d = Math.hypot(dx, dy) || 1, ta = Math.atan2(dy, dx), rage = b.hp < b.maxHp * 0.5;
-      if (b.enter > 0) { b.enter -= dt; b.z = Math.max(0, b.enter / 1.8); b.aim = b.face = ta; if (b.enter <= 0) { b.fly = false; this.e('quake', { x: b.x, y: b.y, r: 260 }); } return; }
+      if (b.enter > 0) { b.enter -= dt; b.z = Math.max(0, b.enter / 1.8); b.aim = b.face = ta; if (b.enter <= 0) { b.fly = false; this.bossLand(b); this.e('quake', { x: b.x, y: b.y, r: 260 }); } return; }
+      b.guard = (b.guard || 0) - dt; if (b.stun > 0) { b.stun -= dt; b.firing = false; b.aim = b.face + Math.sin(b.t * 9) * 0.5; return; }
       if (b.freeze > 0) return;
       b.mt -= dt; b.tick -= dt; b.firing = false;
       const go = (a, v) => { b.x = clamp(b.x + Math.cos(a) * v * dt, 100, FD.W - 100); b.y = clamp(b.y + Math.sin(a) * v * dt, 100, FD.W - 100); };
@@ -394,12 +398,13 @@
         const want = 250 + 60 * b.scale; go(d > want + 60 ? ta : d < want - 60 ? ta + Math.PI : ta + (b.id % 2 ? 1.5 : -1.5), B.sp * (rage ? 1.15 : 1) * (d > 900 ? 2 : 1));
         b.aim = turn(b.aim, ta, 3 * dt); b.face = turn(b.face, ta, 2.5 * dt);
         if (b.mt <= 0) {
-          const opts = ['breath', 'charge', 'rain', 'nova'].concat(b.n ? ['breath'] : []).filter((m) => m !== b.last);
-          b.mode = b.last = opts[Math.floor(this.rng() * opts.length)]; b.ph = 0; b.mt = { breath: 0.7, charge: 0.8, rain: 0.5, nova: 0.8 }[b.mode]; b.tell = b.mt; b.lock = ta;
+          let opts = this.bossMoves(b); if (new Set(opts).size > 1) opts = opts.filter((m) => m !== b.last);
+          b.mode = b.last = opts[Math.floor(this.rng() * opts.length)]; b.ph = 0; b.mt = { breath: 0.7, charge: 0.8, rain: 0.5, nova: 0.8 }[b.mode] || FD.TELL[b.mode]; b.tell = b.mt; b.lock = ta;
           this.e('tell', { x: b.x, y: b.y, mode: b.mode });
         }
         return;
       }
+      if (this.bossMode(b, B, dt, d, ta, rage)) return;
       if (b.mode === 'breath') {
         b.aim = turn(b.aim, ta, (b.ph ? 0.85 + 0.15 * b.n : 3) * dt); b.face = turn(b.face, b.aim, 3 * dt);
         if (!b.ph) { if (b.mt <= 0) { b.ph = 1; b.mt = rage ? 2.2 : 1.7; this.e('roar', { x: b.x, y: b.y }); } return; }
@@ -408,6 +413,8 @@
       } else if (b.mode === 'charge') {
         if (!b.ph) { b.lock = turn(b.lock, ta, 2.5 * dt); b.aim = b.face = b.lock; if (b.mt <= 0) { b.ph = 1; b.mt = 0.6; b.did = false; this.e('dash', { x: b.x, y: b.y }); } return; }
         go(b.lock, 980 + 80 * b.n);
+        if (b.n === 0) for (const o of this.obs) if (o.kind === 'ice' && Math.hypot(o.x - b.x, o.y - b.y) < b.r + o.r) { this.obs.splice(this.obs.indexOf(o), 1); this.e('shatter', { x: o.x, y: o.y }); this.bossStun(b, 2.8); return; }
+        if (b.n === 1 && b.tick <= 0) { b.tick = 0.06; this.patch(b.x, b.y, 58, 4, 'fire', 9, true); }
         if (!b.did && d < b.r + p.r && p.z < 0.6 && p.dashT <= 0) { b.did = this.damage(B.dmg * 1.5); }
       } else if (b.mode === 'rain') {
         b.face = turn(b.face, ta, 2 * dt); b.aim = turn(b.aim, ta, 3 * dt);
